@@ -16,10 +16,13 @@ RUN dotnet restore
 COPY src/ src/
 RUN dotnet publish src/Api/WcagAnalyzer.Api.csproj -c Release -o /app
 
-# Install PowerShell and Playwright browsers
-RUN dotnet tool install --global PowerShell
-ENV PATH="$PATH:/root/.dotnet/tools"
-RUN pwsh /app/playwright.ps1 install --with-deps chromium
+# Install Playwright browsers. Avoid the PowerShell dotnet tool (dotnet tool install
+# --global PowerShell) — its NuGet package is currently broken ("DotnetToolSettings.xml
+# was not found in the package"). playwright.ps1 is just a thin wrapper around the Node
+# CLI bundled alongside it, so invoke that directly instead.
+RUN NODE_BIN=$(find /app/.playwright/node -maxdepth 2 -type f -name node | head -n 1) && \
+    test -n "$NODE_BIN" && \
+    "$NODE_BIN" /app/.playwright/package/cli.js install --with-deps chromium
 
 # Stage 2: Runtime
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
