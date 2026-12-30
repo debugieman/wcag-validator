@@ -125,6 +125,25 @@ public class AnalysisProcessorTests : IDisposable
     }
 
     [Fact]
+    public async Task ProcessAsync_WhenAnalyzerThrows_ShouldNotifyCustomerAndAdminByEmail()
+    {
+        var request = CreatePendingRequest();
+        request.Email = "customer@example.com";
+        await _repository.AddAsync(request);
+        _context.ChangeTracker.Clear();
+
+        _analyzerMock.Setup(a => a.AnalyzeAsync(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new Exception("Navigation timeout"));
+
+        await _processor.ProcessAsync(request.Id, CancellationToken.None);
+
+        _emailMock.Verify(e => e.SendAnalysisFailedAsync(
+            "customer@example.com", request.Url, It.IsAny<CancellationToken>()), Times.Once);
+        _emailMock.Verify(e => e.SendAdminAlertAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+    }
+
+    [Fact]
     public async Task ProcessAsync_NoViolations_ShouldCompleteWithEmptyResults()
     {
         var request = CreatePendingRequest();

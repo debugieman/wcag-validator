@@ -6,7 +6,7 @@ using WcagAnalyzer.Domain.Repositories;
 
 namespace WcagAnalyzer.Application.Features.Analysis.Commands;
 
-public record CreateAnalysisCommand(string Url, string Email, bool DeepScan) : IRequest<CreateAnalysisResult>;
+public record CreateAnalysisCommand(string Url, string Email, bool DeepScan, bool BypassRateLimit = false) : IRequest<CreateAnalysisResult>;
 
 public record CreateAnalysisResult(
     Guid Id,
@@ -31,7 +31,7 @@ public class CreateAnalysisHandler : IRequestHandler<CreateAnalysisCommand, Crea
 
     public async Task<CreateAnalysisResult> Handle(CreateAnalysisCommand request, CancellationToken cancellationToken)
     {
-        if (!await _rateLimiter.IsDomainAllowedAsync(request.Url, cancellationToken))
+        if (!request.BypassRateLimit && !await _rateLimiter.IsDomainAllowedAsync(request.Url, cancellationToken))
         {
             return new CreateAnalysisResult(Guid.Empty, request.Url, request.Email, string.Empty, default, IsRateLimited: true);
         }
