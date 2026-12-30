@@ -19,7 +19,14 @@ public class PlaywrightAccessibilityAnalyzer : IAccessibilityAnalyzer
     public async Task<IReadOnlyList<AccessibilityViolation>> AnalyzeAsync(string url, bool deepScan, CancellationToken cancellationToken)
     {
         var browser = await _browserManager.GetBrowserAsync();
-        await using var context = await browser.NewContextAsync();
+        // BypassCSP: sites with a strict Content-Security-Policy (e.g. script-src 'self')
+        // otherwise block the axe-core <script> tag we inject below, failing the whole scan
+        // with no usable result — this makes our own injected script exempt from the page's
+        // CSP, independent of whatever policy the target site sets.
+        await using var context = await browser.NewContextAsync(new BrowserNewContextOptions
+        {
+            BypassCSP = true
+        });
 
         var allViolations = new List<AccessibilityViolation>();
 
