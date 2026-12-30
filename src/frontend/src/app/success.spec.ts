@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -62,6 +63,68 @@ describe('Success', () => {
     const detailReq = httpTesting.expectOne('/api/analysis/abc-123');
     expect(detailReq.request.method).toBe('GET');
     detailReq.flush({ results: [] });
+  });
+
+  describe('Failed status', () => {
+    it('should render the failed banner instead of the analyzing or completed views', () => {
+      createComponent('user@example.com');
+      fixture.detectChanges();
+
+      httpTesting.expectOne('/api/analysis/summary?email=user%40example.com')
+        .flush({ id: 'abc-123', status: 'Failed', score: 0, critical: 0, serious: 0, moderate: 0, minor: 0 });
+      fixture.detectChanges();
+
+      const el: HTMLElement = fixture.nativeElement;
+      expect(el.querySelector('.failed-banner')).toBeTruthy();
+      expect(el.querySelector('.analyzing-state')).toBeFalsy();
+      expect(el.querySelector('.score-card')).toBeFalsy();
+    });
+
+    it('should not fetch violation details for a failed analysis', () => {
+      createComponent('user@example.com');
+      fixture.detectChanges();
+
+      httpTesting.expectOne('/api/analysis/summary?email=user%40example.com')
+        .flush({ id: 'abc-123', status: 'Failed', score: 0, critical: 0, serious: 0, moderate: 0, minor: 0 });
+
+      httpTesting.expectNone('/api/analysis/abc-123');
+    });
+
+    it('should stop polling once the status is Failed', () => {
+      vi.useFakeTimers();
+      try {
+        createComponent('user@example.com');
+        fixture.detectChanges();
+
+        httpTesting.expectOne('/api/analysis/summary?email=user%40example.com')
+          .flush({ id: 'abc-123', status: 'Failed', score: 0, critical: 0, serious: 0, moderate: 0, minor: 0 });
+
+        // The interval's own next tick is what calls clearInterval — advancing past it
+        // must not issue another HTTP request.
+        vi.advanceTimersByTime(5000);
+        httpTesting.expectNone('/api/analysis/summary?email=user%40example.com');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('should keep polling while the status is still Pending', () => {
+      vi.useFakeTimers();
+      try {
+        createComponent('user@example.com');
+        fixture.detectChanges();
+
+        httpTesting.expectOne('/api/analysis/summary?email=user%40example.com')
+          .flush({ id: 'abc-123', status: 'Pending', score: 0, critical: 0, serious: 0, moderate: 0, minor: 0 });
+
+        vi.advanceTimersByTime(5000);
+        httpTesting.expectOne('/api/analysis/summary?email=user%40example.com')
+          .flush({ id: 'abc-123', status: 'Completed', score: 100, critical: 0, serious: 0, moderate: 0, minor: 0 });
+        httpTesting.expectOne('/api/analysis/abc-123').flush({ results: [] });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   describe('scoreClass / scoreLabel', () => {
