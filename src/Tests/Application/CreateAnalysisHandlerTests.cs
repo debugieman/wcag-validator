@@ -134,4 +134,34 @@ public class CreateAnalysisHandlerTests
 
         result.Id.Should().Be(Guid.Empty);
     }
+
+    [Fact]
+    public async Task Handle_WhenBypassRateLimitTrue_ShouldCreateAnalysisEvenWhenDomainRecentlyScanned()
+    {
+        // Reproduces the production incident: a customer paid again for a domain that was
+        // already scanned (and failed) within the last 24h. The webhook sets
+        // BypassRateLimit: true for exactly this reason — a paid retry must never be
+        // silently dropped by the free-tier domain cooldown.
+        _rateLimiterMock.Setup(r => r.IsDomainAllowedAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(false);
+
+        var command = new CreateAnalysisCommand("https://example.com", "user@example.com", false, BypassRateLimit: true);
+
+        var result = await _handler.Handle(command, CancellationToken.None);
+
+        result.IsRateLimited.Should().BeFalse();
+        result.Id.Should().NotBe(Guid.Empty);
+        _repositoryMock.Verify(r => r.AddAsync(It.IsAny<AnalysisRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+        _queueMock.Verify(q => q.EnqueueAsync(It.IsAny<Guid>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task Handle_WhenBypassRateLimitTrue_ShouldNotEvenCallRateLimiter()
+    {
+        var command = new CreateAnalysisCommand("https://example.com", "user@example.com", false, BypassRateLimit: true);
+
+        await _handler.Handle(command, CancellationToken.None);
+
+        _rateLimiterMock.Verify(r => r.IsDomainAllowedAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
+    }
 }

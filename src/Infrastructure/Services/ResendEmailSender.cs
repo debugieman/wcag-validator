@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using Resend;
 using WcagAnalyzer.Application.Services;
 
@@ -8,11 +9,15 @@ public class ResendEmailSender : IEmailSender
 {
     private readonly IResend _resend;
     private readonly string _from;
+    private readonly string? _adminEmail;
+    private readonly ILogger<ResendEmailSender> _logger;
 
-    public ResendEmailSender(IResend resend, IConfiguration configuration)
+    public ResendEmailSender(IResend resend, IConfiguration configuration, ILogger<ResendEmailSender> logger)
     {
         _resend = resend;
         _from = configuration["Resend:From"] ?? "WCAG Analyzer <noreply@wcag-analyzer.com>";
+        _adminEmail = configuration["Alert:Email"];
+        _logger = logger;
     }
 
     public async Task SendAnalysisReportAsync(string to, string siteUrl, int score, byte[] pdfBytes, CancellationToken cancellationToken = default)
@@ -74,5 +79,72 @@ public class ResendEmailSender : IEmailSender
         };
 
         await _resend.EmailSendAsync(message, cancellationToken);
+    }
+
+    public async Task SendAnalysisFailedAsync(string to, string siteUrl, CancellationToken cancellationToken = default)
+    {
+        var message = new EmailMessage
+        {
+            From = _from,
+            To = [to],
+            Subject = $"We couldn't complete your scan of {siteUrl}",
+            HtmlBody = $"""
+                <!DOCTYPE html>
+                <html>
+                <body style="font-family: Arial, sans-serif; background: #f5f5f5; margin: 0; padding: 0;">
+                  <div style="max-width: 600px; margin: 40px auto; background: white; border-radius: 8px; overflow: hidden;">
+
+                    <div style="background: #1A237E; padding: 32px; text-align: center;">
+                      <h1 style="color: white; margin: 0; font-size: 22px;">We hit a problem with your scan</h1>
+                      <p style="color: #9FA8DA; margin: 8px 0 0; font-size: 14px;">{siteUrl}</p>
+                    </div>
+
+                    <div style="padding: 32px; text-align: center;">
+                      <p style="color: #546E7A; font-size: 14px; margin: 0 0 16px;">
+                        Your payment went through, but our scanner was unable to complete the analysis of
+                        this website. This can happen on sites with strict security settings or very slow
+                        load times.
+                      </p>
+                      <p style="color: #546E7A; font-size: 14px; margin: 0;">
+                        We've been notified automatically and will follow up by email shortly — including
+                        a refund if we can't get you a working report. You don't need to do anything, but
+                        feel free to reach out at
+                        <a href="mailto:debugieman@gmail.com" style="color: #1565C0;">debugieman@gmail.com</a>
+                        if you have questions.
+                      </p>
+                    </div>
+
+                    <div style="background: #F8F9FF; padding: 16px 32px; text-align: center; border-top: 1px solid #E8EAF6;">
+                      <p style="color: #90A4AE; font-size: 12px; margin: 0;">
+                        wcag-analyzer.com
+                      </p>
+                    </div>
+
+                  </div>
+                </body>
+                </html>
+                """
+        };
+
+        await _resend.EmailSendAsync(message, cancellationToken);
+    }
+
+    public async Task SendAdminAlertAsync(string subject, string message, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(_adminEmail))
+        {
+            _logger.LogWarning("Alert:Email is not configured — admin alert \"{Subject}\" was not sent: {Message}", subject, message);
+            return;
+        }
+
+        var email = new EmailMessage
+        {
+            From = _from,
+            To = [_adminEmail],
+            Subject = subject,
+            HtmlBody = $"<p style=\"font-family: Arial, sans-serif; white-space: pre-wrap;\">{message}</p>"
+        };
+
+        await _resend.EmailSendAsync(email, cancellationToken);
     }
 }

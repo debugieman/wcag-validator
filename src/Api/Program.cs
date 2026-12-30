@@ -156,7 +156,7 @@ app.MapPost("/api/checkout", async (CheckoutRequest req, IConfiguration config, 
 });
 
 // Stripe webhook — triggers analysis after successful payment
-app.MapPost("/api/webhook", async (HttpRequest request, IMediator mediator, IConfiguration config, CancellationToken cancellationToken) =>
+app.MapPost("/api/webhook", async (HttpRequest request, IMediator mediator, IConfiguration config, ILogger<Program> logger, CancellationToken cancellationToken) =>
 {
     var body = await new StreamReader(request.Body).ReadToEndAsync();
     var webhookSecret = config["Stripe:WebhookSecret"] ?? "";
@@ -183,7 +183,28 @@ app.MapPost("/api/webhook", async (HttpRequest request, IMediator mediator, ICon
             session.Metadata.TryGetValue("email", out var email))
         {
             bool.TryParse(session.Metadata.GetValueOrDefault("deepScan", "false"), out var deepScan);
-            await mediator.Send(new CreateAnalysisCommand(url, email, deepScan), cancellationToken);
+
+            // BypassRateLimit: true — the customer already paid via Stripe for this specific
+            // checkout session, so the free-tier "same domain in the last 24h" cooldown must
+            // never block it. Blocking a paid retry here previously meant the charge succeeded
+            // on Stripe's side while nothing was created on ours — silently losing the customer's
+            // money with zero trace in logs or the database.
+            var result = await mediator.Send(new CreateAnalysisCommand(url, email, deepScan, BypassRateLimit: true), cancellationToken);
+
+            if (result.IsRateLimited)
+            {
+                // Should be unreachable given BypassRateLimit: true above — logged defensively
+                // so a paid webhook can never again fail to create an analysis in total silence.
+                logger.LogCritical(
+                    "Paid checkout session {SessionId} for {Email} ({Url}) was rate-limited despite BypassRateLimit — no analysis was created.",
+                    session.Id, email, url);
+            }
+        }
+        else
+        {
+            logger.LogCritical(
+                "Paid checkout session {SessionId} completed but had no url/email metadata — no analysis was created.",
+                session?.Id);
         }
     }
 
@@ -191,8 +212,12 @@ app.MapPost("/api/webhook", async (HttpRequest request, IMediator mediator, ICon
 });
 
 // Analysis endpoints
-app.MapPost("/api/analysis", async (CreateAnalysisCommand command, IMediator mediator, CancellationToken cancellationToken) =>
+app.MapPost("/api/analysis", async (CreateAnalysisRequest req, IMediator mediator, CancellationToken cancellationToken) =>
 {
+    // Bound from a request-only DTO (not CreateAnalysisCommand directly) so a caller can
+    // never set BypassRateLimit — that flag exists solely for the Stripe webhook's
+    // already-paid retries, never for this free-form public endpoint.
+    var command = new CreateAnalysisCommand(req.Url, req.Email, req.DeepScan);
     var result = await mediator.Send(command, cancellationToken);
     if (result.IsRateLimited)
     {
@@ -250,6 +275,7 @@ app.MapGet("/api/analysis/{id:guid}/report", async (Guid id, IMediator mediator,
 app.Run();
 
 public record CheckoutRequest(string Url, string Email, bool DeepScan);
+public record CreateAnalysisRequest(string Url, string Email, bool DeepScan);
 
 public interface IStripeCheckoutSessionService
 {

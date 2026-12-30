@@ -69,6 +69,15 @@ public class AnalysisProcessor : IAnalysisProcessor
             request.Status = AnalysisStatus.Failed;
             request.ErrorMessage = ex.Message;
             await _repository.UpdateAsync(request, cancellationToken);
+
+            // The customer already paid for this scan — never let a failure go unnoticed on
+            // either side. They get told what happened; we get told so we can follow up
+            // (fix the scan, or refund) instead of finding out from a complaint.
+            await _emailSender.SendAnalysisFailedAsync(request.Email, request.Url, cancellationToken);
+            await _emailSender.SendAdminAlertAsync(
+                $"Analysis failed: {request.Url}",
+                $"Customer {request.Email} paid for a scan of {request.Url} (analysis {analysisId}), but it failed: {ex.Message}",
+                cancellationToken);
         }
     }
 
