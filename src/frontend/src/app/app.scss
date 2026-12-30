@@ -833,6 +833,14 @@ body {
       }
       .step-label { color: #4361ee; font-weight: 600; }
     }
+
+    &.failed {
+      .step-dot {
+        background: #dc2626;
+        border-color: #dc2626;
+      }
+      .step-label { color: #dc2626; font-weight: 600; }
+    }
   }
 
   .step-line {
@@ -1161,6 +1169,22 @@ body {
 
 .analyzing-state {
   padding: 1.25rem 0 0.5rem;
+}
+
+.failed-banner {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  border-radius: 10px;
+  padding: 1rem 1.25rem;
+  color: #991b1b;
+  font-size: 0.9rem;
+  margin: 1.25rem 0 0.5rem;
+  text-align: left;
+
+  strong { font-size: 0.95rem; }
 }
 
 .analyzing-steps {

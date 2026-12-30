@@ -123,7 +123,8 @@ interface CriterionGroup {
           <div class="step-line" [class.done]="summary() !== null"></div>
           <div class="step"
                [class.done]="summary()?.status === 'Completed'"
-               [class.active]="summary() !== null && summary()!.status !== 'Completed'">
+               [class.failed]="summary()?.status === 'Failed'"
+               [class.active]="summary() !== null && summary()!.status !== 'Completed' && summary()!.status !== 'Failed'">
             <div class="step-dot"></div>
             <div class="step-label">Scanning website</div>
           </div>
@@ -214,6 +215,16 @@ interface CriterionGroup {
             </div>
           }
 
+        } @else if (summary()?.status === 'Failed') {
+          <div class="failed-banner">
+            <strong>We couldn't complete this scan</strong>
+            <p>
+              Your payment went through, but our scanner was unable to analyze this website —
+              this can happen on sites with strict security settings or very slow load times.
+              We've been notified automatically and will follow up by email shortly, including
+              a refund if we can't get you a working report.
+            </p>
+          </div>
         } @else {
           <div class="analyzing-state">
             <div class="analyzing-steps">
@@ -338,7 +349,8 @@ export class Success implements OnInit, OnDestroy {
   private startPolling(email: string) {
     this.fetchSummary(email);
     this.pollInterval = setInterval(() => {
-      if (this.summary()?.status === 'Completed') {
+      const status = this.summary()?.status;
+      if (status === 'Completed' || status === 'Failed') {
         clearInterval(this.pollInterval!);
         return;
       }
