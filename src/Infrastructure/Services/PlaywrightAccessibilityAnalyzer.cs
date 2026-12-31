@@ -35,11 +35,7 @@ public class PlaywrightAccessibilityAnalyzer : IAccessibilityAnalyzer
         var mainPage = await context.NewPageAsync();
         try
         {
-            await mainPage.GotoAsync(url, new PageGotoOptions
-            {
-                WaitUntil = WaitUntilState.NetworkIdle,
-                Timeout = 30000
-            });
+            await NavigateAsync(mainPage, url);
 
             if (deepScan)
             {
@@ -65,11 +61,7 @@ public class PlaywrightAccessibilityAnalyzer : IAccessibilityAnalyzer
             var subPage = await context.NewPageAsync();
             try
             {
-                await subPage.GotoAsync(subpageUrl, new PageGotoOptions
-                {
-                    WaitUntil = WaitUntilState.NetworkIdle,
-                    Timeout = 30000
-                });
+                await NavigateAsync(subPage, subpageUrl);
                 var violations = await AnalyzeSinglePageAsync(subPage);
                 foreach (var v in violations)
                     v.PageUrl = subpageUrl;
@@ -86,6 +78,34 @@ public class PlaywrightAccessibilityAnalyzer : IAccessibilityAnalyzer
         }
 
         return allViolations;
+    }
+
+    // Waits only for 'load' (page content present) rather than full network silence.
+    // Sites with continuous background traffic (live data widgets, polling, websockets —
+    // e.g. pansa.pl's flight-data widget) never reach true network-idle and would otherwise
+    // time out and fail the whole scan, even though the page itself rendered fine. We still
+    // make a best-effort, short-timeout attempt at network-idle afterwards to give typical
+    // async-rendered content (SPA data fetches) a chance to settle before analysis — but a
+    // timeout there is not fatal, we just proceed with whatever has rendered by then.
+    private static async Task NavigateAsync(IPage page, string url)
+    {
+        await page.GotoAsync(url, new PageGotoOptions
+        {
+            WaitUntil = WaitUntilState.Load,
+            Timeout = 30000
+        });
+
+        try
+        {
+            await page.WaitForLoadStateAsync(LoadState.NetworkIdle, new PageWaitForLoadStateOptions
+            {
+                Timeout = 5000
+            });
+        }
+        catch (TimeoutException)
+        {
+            // Continuous background network activity — proceed with what's already rendered.
+        }
     }
 
     internal static List<string> ExtractSubpageLinks(string baseUrl, IEnumerable<string> hrefs, int maxSubpages = 4)
